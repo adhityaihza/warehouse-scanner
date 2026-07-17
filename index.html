@@ -1,7 +1,6 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <base target="_top">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <style>
@@ -19,7 +18,8 @@
     #reader { width: 100%; border-radius: 8px; overflow: hidden; }
     .row2 { display: flex; gap: 8px; }
     .row2 > div { flex: 1; }
-    .badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; background: #FAEEDA; color: #854F0B; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; background: #FAEEDA; color: #854F0B; margin-right: 6px; }
+    .badge-wh { background: #DCEBFC; color: #1C5AA6; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
     th, td { text-align: left; padding: 5px 4px; border-bottom: 1px solid #eee; }
     .expiry-option { padding: 8px; border: 1px solid #ddd; border-radius: 6px; margin-top: 6px; cursor: pointer; }
@@ -33,17 +33,26 @@
 <body>
 
   <div class="card">
-    <h2>Scan QR code number</h2>
+    <h2>Scan QR</h2>
     <div id="reader"></div>
     <button class="btn-secondary" onclick="restartScanner()">Scan ulang</button>
-    <label>Atau input manual code number</label>
-    <input id="manualCode" placeholder="Contoh: RM-2200-118">
+    <label>Atau cari manual</label>
+    <input id="manualWh" placeholder="WH Code, misal WH1">
+    <input id="manualCode" placeholder="Code number, misal RM-2200-118" style="margin-top:6px">
     <button class="btn-secondary" onclick="lookupManual()">Cari</button>
+  </div>
+
+  <div id="ambiguousCard" class="card hidden">
+    <h2 id="ambigName">-</h2>
+    <div class="badge" id="ambigCode">-</div>
+    <p style="font-size:13px;color:#666;margin-top:10px">Code number ini ada di beberapa WH. Pilih salah satu:</p>
+    <div id="ambigOptions"></div>
   </div>
 
   <div id="itemCard" class="card hidden">
     <h2 id="itemName">-</h2>
     <div class="badge" id="itemCode">-</div>
+    <div class="badge badge-wh" id="itemWhBadge">-</div>
     <table>
       <tr><td>UOM</td><td id="itemUom">-</td></tr>
       <tr><td>WH Code</td><td id="itemWh">-</td></tr>
@@ -107,13 +116,12 @@
 
   <script>
     // GANTI dengan URL Web App hasil deploy Anda (Deploy > Manage deployments > Web app URL)
-    // Formatnya: https://script.google.com/macros/s/XXXXXXXXXXXX/exec
     const API_URL = 'https://script.google.com/macros/s/AKfycbxzEqd-sxc6Wa5VIZLLRF1q0uFiFN6WxEof4WO7kaUDd9iTnwQDrrwQDiad8IPg1XQB/exec';
 
     function callApi(action, payload) {
       return fetch(API_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // hindari CORS preflight
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ action, payload })
       }).then(r => r.json());
     }
@@ -130,7 +138,13 @@
         { fps: 10, qrbox: 220 },
         (decodedText) => {
           scanner.stop();
-          doLookup(decodedText);
+          // format QR baru: "WH1|61137588" - format lama (QR sudah kadung diprint): "61137588" saja
+          if (decodedText.indexOf('|') !== -1) {
+            const parts = decodedText.split('|');
+            doLookup(parts[0].trim(), parts[1].trim());
+          } else {
+            doLookup('', decodedText.trim()); // QR lama, whCode kosong - sistem akan cari otomatis
+          }
         }
       ).catch(err => console.log('Kamera tidak bisa diakses:', err));
     }
@@ -141,21 +155,43 @@
     window.onload = startScanner;
 
     function lookupManual() {
+      const wh = document.getElementById('manualWh').value.trim();
       const code = document.getElementById('manualCode').value.trim();
-      if (code) doLookup(code);
+      if (code) doLookup(wh, code);
     }
 
-    function doLookup(codeNumber, keepReceivingOpen) {
-      callApi('lookupItem', { codeNumber }).then(res => renderItem(res, keepReceivingOpen));
+    function doLookup(whCode, codeNumber, keepReceivingOpen) {
+      callApi('lookupItem', { whCode, codeNumber }).then(res => renderItem(res, keepReceivingOpen));
     }
 
     function renderItem(res, keepReceivingOpen) {
+      document.getElementById('ambiguousCard').classList.add('hidden');
+      document.getElementById('itemCard').classList.add('hidden');
       if (!keepReceivingOpen) hideForms();
+
       if (!res.found) { alert(res.message); return; }
+
+      if (res.ambiguous) {
+        document.getElementById('ambiguousCard').classList.remove('hidden');
+        document.getElementById('ambigName').innerText = res.nama_barang;
+        document.getElementById('ambigCode').innerText = res.code_number;
+        const optDiv = document.getElementById('ambigOptions');
+        optDiv.innerHTML = '';
+        res.options.forEach(opt => {
+          const el = document.createElement('div');
+          el.className = 'expiry-option';
+          el.innerText = 'WH: ' + opt.wh_code + ' — Location: ' + (opt.location || '-');
+          el.onclick = () => doLookup(opt.wh_code, res.code_number);
+          optDiv.appendChild(el);
+        });
+        return;
+      }
+
       currentItem = res;
       document.getElementById('itemCard').classList.remove('hidden');
       document.getElementById('itemName').innerText = res.nama_barang;
       document.getElementById('itemCode').innerText = res.code_number;
+      document.getElementById('itemWhBadge').innerText = 'WH: ' + res.wh_code;
       document.getElementById('itemUom').innerText = res.uom;
       document.getElementById('itemWh').innerText = res.wh_code || '-';
       document.getElementById('itemLoc').innerText = res.location || '-';
@@ -206,7 +242,7 @@
           el.onclick = () => {
             document.querySelectorAll('.expiry-option').forEach(e => e.classList.remove('selected'));
             el.classList.add('selected');
-            selectedExpiry = r.expired_date; // tetap string kosong kalau memang tidak ada expired date
+            selectedExpiry = r.expired_date;
             expirySelected = true;
           };
           optDiv.appendChild(el);
@@ -221,6 +257,7 @@
 
     function submitLocation() {
       const payload = {
+        whCode: currentItem.wh_code,
         codeNumber: currentItem.code_number,
         newWhCode: document.getElementById('locWh').value,
         newLocation: document.getElementById('locLocation').value,
@@ -230,12 +267,13 @@
         const msg = document.getElementById('locMsg');
         msg.className = 'msg ' + (res.success ? 'msg-ok' : 'msg-err');
         msg.innerText = res.message;
-        if (res.success) setTimeout(() => doLookup(currentItem.code_number), 800);
+        if (res.success) setTimeout(() => doLookup(payload.newWhCode || currentItem.wh_code, currentItem.code_number), 800);
       });
     }
 
     function submitReceiving() {
       const payload = {
+        whCode: currentItem.wh_code,
         codeNumber: currentItem.code_number,
         date: document.getElementById('rcvDate').value,
         docNo: document.getElementById('rcvDocNo').value,
@@ -250,7 +288,7 @@
         if (res.success) {
           document.getElementById('rcvExpDate').value = '';
           document.getElementById('rcvQty').value = '';
-          doLookup(currentItem.code_number, true);
+          doLookup(currentItem.wh_code, currentItem.code_number, true);
         }
       });
     }
@@ -258,6 +296,7 @@
     function submitIssuing() {
       if (!expirySelected) { alert('Pilih salah satu baris expired date dulu.'); return; }
       const payload = {
+        whCode: currentItem.wh_code,
         codeNumber: currentItem.code_number,
         date: document.getElementById('isuDate').value,
         docNo: document.getElementById('isuDocNo').value,
@@ -270,7 +309,7 @@
         const msg = document.getElementById('isuMsg');
         msg.className = 'msg ' + (res.success ? 'msg-ok' : 'msg-err');
         msg.innerText = res.message;
-        if (res.success) setTimeout(() => doLookup(currentItem.code_number), 800);
+        if (res.success) setTimeout(() => doLookup(currentItem.wh_code, currentItem.code_number), 800);
       });
     }
   </script>
