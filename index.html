@@ -40,6 +40,7 @@
     <input id="manualWh" placeholder="WH Code, misal WH1">
     <input id="manualCode" placeholder="Code number, misal RM-2200-118" style="margin-top:6px">
     <button class="btn-secondary" onclick="lookupManual()">Cari</button>
+    <p style="font-size:12px;color:#888;text-align:center;margin-top:10px;margin-bottom:0">*tunggu 2-3 detik setelah scan atau melakukan pencarian</p>
   </div>
 
   <div id="ambiguousCard" class="card hidden">
@@ -116,7 +117,7 @@
 
   <script>
     // GANTI dengan URL Web App hasil deploy Anda (Deploy > Manage deployments > Web app URL)
-    const API_URL = 'https://script.google.com/macros/s/AKfycbxzEqd-sxc6Wa5VIZLLRF1q0uFiFN6WxEof4WO7kaUDd9iTnwQDrrwQDiad8IPg1XQB/exec';
+    const API_URL = 'GANTI_DENGAN_URL_WEB_APP_ANDA';
 
     function callApi(action, payload) {
       return fetch(API_URL, {
