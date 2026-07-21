@@ -129,28 +129,41 @@
     let currentItem = null;
     let selectedExpiry = null;
     let expirySelected = false;
-    let scanner = null;
+    let scanner = new Html5Qrcode("reader"); // dibuat sekali saja, dipakai ulang terus (bukan bikin instance baru tiap restart)
 
     function startScanner() {
-      scanner = new Html5Qrcode("reader");
       scanner.start(
         { facingMode: "environment" },
         { fps: 10, qrbox: 220 },
         (decodedText) => {
-          scanner.stop();
+          safeStopScanner();
           // format QR baru: "WH1|61137588" - format lama (QR sudah kadung diprint): "61137588" saja
           if (decodedText.indexOf('|') !== -1) {
             const parts = decodedText.split('|');
             doLookup(parts[0].trim(), parts[1].trim());
           } else {
-            doLookup('', decodedText.trim()); // QR lama, whCode kosong - sistem akan cari otomatis
+            doLookup('', decodedText.trim());
           }
         }
       ).catch(err => console.log('Kamera tidak bisa diakses:', err));
     }
+
+    // stop() bisa gagal kalau scanner memang sudah berhenti - ditangkap supaya tidak
+    // menghentikan proses selanjutnya (ini penyebab tombol "Scan ulang" sebelumnya macet)
+    function safeStopScanner() {
+      try {
+        const state = scanner.getState ? scanner.getState() : null;
+        if (state === Html5QrcodeScannerState.SCANNING || state === Html5QrcodeScannerState.PAUSED) {
+          return scanner.stop().catch(() => {});
+        }
+      } catch (e) { /* diamkan, scanner memang belum/tidak jalan */ }
+      return Promise.resolve();
+    }
+
     function restartScanner() {
-      if (scanner) { scanner.stop().catch(()=>{}); }
-      setTimeout(startScanner, 300);
+      safeStopScanner().then(() => {
+        setTimeout(startScanner, 300);
+      });
     }
     window.onload = startScanner;
 
