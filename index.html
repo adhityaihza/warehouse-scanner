@@ -32,6 +32,15 @@
 </head>
 <body>
 
+  <div id="expiryBanner" class="card hidden" style="background:#FFF4E5;border:1px solid #F0B429">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h2 style="color:#854F0B;margin:0">⚠️ Barang mendekati expired</h2>
+      <button style="width:auto;padding:6px 10px;background:transparent;color:#854F0B;font-size:18px;margin:0" onclick="document.getElementById('expiryBanner').classList.add('hidden')">✕</button>
+    </div>
+    <p style="font-size:12px;color:#854F0B;margin:6px 0">Expired dalam 50 hari ke depan:</p>
+    <div id="expiryBannerList" style="max-height:260px;overflow-y:auto"></div>
+  </div>
+
   <div class="card">
     <h2>Scan QR</h2>
     <div id="reader"></div>
@@ -124,7 +133,15 @@
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ action, payload })
-      }).then(r => r.json());
+      })
+      .then(r => {
+        if (!r.ok) throw new Error('Server merespon status ' + r.status);
+        return r.json();
+      })
+      .catch(err => {
+        alert('Gagal menghubungi server. Cek koneksi internet atau API_URL di index.html.\n\nDetail: ' + err.message);
+        throw err;
+      });
     }
 
     let currentItem = null;
@@ -166,7 +183,27 @@
         setTimeout(startScanner, 300);
       });
     }
-    window.onload = startScanner;
+    window.onload = function() {
+      startScanner();
+      loadExpiryBanner();
+    };
+
+    function loadExpiryBanner() {
+      callApi('getExpiringSoon', { thresholdDays: 50 }).then(res => {
+        if (!res.success || !res.items || res.items.length === 0) return;
+        const banner = document.getElementById('expiryBanner');
+        const list = document.getElementById('expiryBannerList');
+        list.innerHTML = '';
+        res.items.forEach(r => {
+          list.innerHTML += '<div style="background:#fff;border-radius:6px;padding:8px 10px;margin-top:6px;font-size:12px">' +
+            '<b>' + r.code_number + '</b> (' + (r.nama_barang || '') + ')<br>' +
+            'WH: ' + r.wh_code + ' — Loc: ' + (r.location || '-') + ' — Qty: ' + r.qty_available + '<br>' +
+            '<span style="color:#A32D2D">Exp: ' + r.expired_date + '</span>' +
+            '</div>';
+        });
+        banner.classList.remove('hidden');
+      }).catch(() => {}); // gagal load banner tidak perlu ganggu user dengan alert
+    }
 
     function lookupManual() {
       const wh = document.getElementById('manualWh').value.trim();
